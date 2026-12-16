@@ -22,7 +22,7 @@ Blazor WebAssembly demo app for the `FuzzyScorer` NuGet package (Levenshtein-dis
 - Two projects, no solution file: the root Blazor app and `AnalysisWorker/` (Razor class library with `[JSExport]` methods and worker JS). The app csproj excludes `AnalysisWorker/**` from its default globs and references it via `ProjectReference`.
 - `Program.cs` registers the scoped `AnalysisClient` (`Services/AnalysisClient.cs`), which owns the `WebWorkerClient` and deserializes worker JSON. The worker initializes once, warms up with a tiny analysis call, then runs every recalculation.
 - **Namespace gotcha**: the app's root namespace is `FuzzyScorer.Demo`, which collides with the package namespace `FuzzyScorer`. Always fully qualify package types as `global::FuzzyScorer.*` (see `AnalysisWorker/AnalysisEngine.cs`, `Pages/Home.razor`).
-- Package version source of truth is currently **2.3.0** in both `FuzzyScorer.Demo.csproj` and `AnalysisWorker/AnalysisWorker.csproj`; keep them and README in sync.
+- Package version source of truth is currently **2.4.0** in both `FuzzyScorer.Demo.csproj` and `AnalysisWorker/AnalysisWorker.csproj`; keep them and README in sync.
 - Do not modify `FuzzyScorer` library code — it's an external NuGet package.
 - The demo starts at edit distance **1**. The sample text keeps the correct spelling most frequent because `ScoreAsync` suggests the most frequent member (longest on ties); higher distances intentionally expose over-merging of unrelated short words.
 

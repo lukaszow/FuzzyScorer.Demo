@@ -1,7 +1,7 @@
 # FuzzyScorer.Demo
 
 Blazor WebAssembly demo app showcasing the
-[FuzzyScorer](https://www.nuget.org/packages/FuzzyScorer) NuGet package (v2.3.0) —
+[FuzzyScorer](https://www.nuget.org/packages/FuzzyScorer) NuGet package (v2.4.0) —
 real-time word cloud clustering using Levenshtein distance typo correction.
 
 Targets **.NET 11.0**. Analysis runs in a .NET Web Worker so typing and scrolling stay responsive on large inputs.
