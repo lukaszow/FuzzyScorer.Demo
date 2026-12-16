@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Project
-Blazor WebAssembly demo app for the `FuzzyScorer` NuGet package (Levenshtein-distance word clustering). Targets **.NET 10.0** (`Microsoft.NET.Sdk.BlazorWebAssembly`, nullable + implicit usings on).
+Blazor WebAssembly demo app for the `FuzzyScorer` NuGet package (Levenshtein-distance word clustering). Targets **.NET 11.0** (`Microsoft.NET.Sdk.BlazorWebAssembly`, nullable + implicit usings on). Uses the .NET 11 `Microsoft.AspNetCore.Components.Gateway` host (replaces the deprecated `WebAssembly.DevServer`) with `StaticWebAssetSpaFallbackEnabled`.
 
 ## Commands
 - **Run**: `dotnet run` → `http://localhost:5231` (profile in `Properties/launchSettings.json`)
