@@ -4,7 +4,7 @@ Blazor WebAssembly demo app showcasing the
 [FuzzyScorer](https://www.nuget.org/packages/FuzzyScorer) NuGet package (v2.3.0) —
 real-time word cloud clustering using Levenshtein distance typo correction.
 
-Targets **.NET 11.0**.
+Targets **.NET 11.0**. Analysis runs in a .NET Web Worker so typing and scrolling stay responsive on large inputs.
 
 ![FuzzyScorer Demo Screenshot](screenshot.png)
 
@@ -33,10 +33,13 @@ Opens at `http://localhost:5231`.
 - **Slider and presets.** `Exact` (0), `Typical typos` (1), `Loose` (3), and `Max` (10) set
   the edit distance; the current `ScoreAsync` sensitivity is shown next to the label.
 - **Summary tiles.** Words, distinct spellings, clusters, and typo variants update after
-  each debounced recalculation; the bar shows how much the vocabulary shrank.
+  each debounced recalculation; the bar shows how much the vocabulary shrank. An
+  **Analysis time** tile shows the latest worker round-trip in milliseconds with a
+  minimalist sparkline of the last 14 runs (hover/ARIA label lists the recent values).
 - **Error log.** Each row pairs the misspelled word with the suggestion returned by
   `ScoreAsync`, the edit distance, occurrences, and 1-based line numbers. An `ambiguous`
   badge means several variants shared the top frequency, so the suggestion is not certain.
+  The table is virtualized, so only the visible rows are rendered for large inputs.
 - **Dark mode** follows the operating-system color scheme (CSS only, no toggle).
 
 ## Demo behavior
@@ -48,7 +51,9 @@ Opens at `http://localhost:5231`.
 - The edit-distance slider is capped at **10** (the library supports 0–50) to keep live
   analysis responsive.
 - Recalculation is debounced by 300 ms and cancelled when a newer edit or slider change
-  arrives.
+  arrives. The FuzzyScorer calls run in `AnalysisWorker/` on a Web Worker thread; the
+  worker is warmed up once at startup, and the timing tile excludes debounce and worker
+  startup.
 - Input limits (enforced by FuzzyScorer): 1,000,000 characters, 10,000 words, and
   256 characters per word. The UI shows the character limit and reports oversized input
   instead of failing silently.

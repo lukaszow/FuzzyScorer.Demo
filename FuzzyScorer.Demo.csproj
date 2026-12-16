@@ -14,4 +14,17 @@
     <PackageReference Include="Microsoft.AspNetCore.Components.Gateway" Version="11.0.1" PrivateAssets="all" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="AnalysisWorker\AnalysisWorker.csproj" />
+  </ItemGroup>
+
+  <!-- The worker is a separate project in a subfolder; keep its sources out of the app's default globs. -->
+  <ItemGroup>
+    <Compile Remove="AnalysisWorker\**" />
+    <Content Remove="AnalysisWorker\**" />
+    <EmbeddedResource Remove="AnalysisWorker\**" />
+    <None Remove="AnalysisWorker\**" />
+    <RazorComponent Remove="AnalysisWorker\**" />
+  </ItemGroup>
+
 </Project>

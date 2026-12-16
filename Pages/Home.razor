@@ -104,7 +104,7 @@
     <section class="kpi-row" aria-label="Analysis summary">
         <div class="kpi">
             <span class="kpi-label">Words</span>
-            <span class="kpi-value">@(errorResult is null ? "—" : FormatNumber(errorResult.TotalWords))</span>
+            <span class="kpi-value">@(analysis is null ? "—" : FormatNumber(analysis.TotalWords))</span>
             <span class="kpi-hint">after normalization</span>
         </div>
         <div class="kpi">
@@ -114,7 +114,7 @@
         </div>
         <div class="kpi">
             <span class="kpi-label">Clusters</span>
-            <span class="kpi-value">@(errorResult is null ? "—" : FormatNumber(errorResult.UniqueGroups))</span>
+            <span class="kpi-value">@(analysis is null ? "—" : FormatNumber(analysis.UniqueGroups))</span>
             <div class="compression-bar" aria-hidden="true">
                 <span style="@BarStyle"></span>
             </div>
@@ -122,8 +122,27 @@
         </div>
         <div class="kpi">
             <span class="kpi-label">Typo variants</span>
-            <span class="kpi-value">@(errorResult is null ? "—" : FormatNumber(errorResult.Errors.Count))</span>
+            <span class="kpi-value">@(analysis is null ? "—" : FormatNumber(analysis.ErrorRows.Length))</span>
             <span class="kpi-hint">spellings not chosen as leader</span>
+        </div>
+        <div class="kpi kpi-perf">
+            <span class="kpi-label">Analysis time</span>
+            <span class="kpi-value">@PerfValue</span>
+            <div class="perf-spark" role="img" aria-label="@PerfAriaLabel">
+                @for (var slot = 0; slot < PerfSampleLimit; slot++)
+                {
+                    var sampleIndex = slot - (PerfSampleLimit - analysisTimes.Count);
+                    if (sampleIndex >= 0)
+                    {
+                        <span class="perf-bar" style="@PerfBarStyle(analysisTimes[sampleIndex])"></span>
+                    }
+                    else
+                    {
+                        <span class="perf-bar is-empty"></span>
+                    }
+                }
+            </div>
+            <span class="kpi-hint">@PerfHint</span>
         </div>
     </section>
 
@@ -242,7 +261,7 @@
             <div>
                 <h2 id="errorsTitle">Detected Errors Log</h2>
                 <p class="panel-subtitle">
-                    <code>IFuzzyScorer.ScoreAsync</code> · sensitivity
+                    <code>FuzzyScorer.ScoreAsync</code> · sensitivity
                     @Sensitivity.ToString("0.###", CultureInfo.InvariantCulture)
                     · suggestion = most frequent variant
                 </p>
@@ -259,11 +278,11 @@
         {
             <div class="notice notice-warning" role="alert">@errorMessage</div>
         }
-        else if (errorResult is null)
+        else if (analysis is null)
         {
             <div class="notice">Analyzing…</div>
         }
-        else if (errorResult.Errors.Count == 0)
+        else if (analysis.ErrorRows.Length == 0)
         {
             <div class="notice notice-success">
                 No errors detected — every spelling belongs to a single cluster.
@@ -284,9 +303,8 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var row in errorRows)
-                        {
-                            <tr class="@(selectedCluster is not null && selectedCluster == row.ClusterIndex ? "is-selected" : "")">
+                        <Virtualize Items="errorRows" Context="row" SpacerElement="tr">
+                            <tr @key="row.Text" class="@(selectedCluster is not null && selectedCluster == row.ClusterIndex ? "is-selected" : "")">
                                 <td data-label="Misspelled">
                                     <button type="button"
                                             class="error-chip @(row.Hue is null ? "no-cluster" : "")"
@@ -324,18 +342,18 @@
                                         {
                                             <span class="line-pill">@line</span>
                                         }
-                                        @if (row.Lines.Count > LinePreviewLimit)
+                                        @if (row.Lines.Length > LinePreviewLimit)
                                         {
                                             <span class="line-pill more"
                                                   title="@string.Join(", ", row.Lines)">
-                                                +@(row.Lines.Count - LinePreviewLimit)
+                                                +@(row.Lines.Length - LinePreviewLimit)
                                             </span>
                                         }
                                     </span>
                                 </td>
                                 <td class="spacer" aria-hidden="true"></td>
                             </tr>
-                        }
+                        </Virtualize>
                     </tbody>
                 </table>
             </div>
@@ -345,7 +363,7 @@
 
 @code {
     [Inject]
-    private global::FuzzyScorer.IFuzzyScorer Scorer { get; set; } = default!;
+    private AnalysisClient AnalysisClient { get; set; } = default!;
 
     private const int MaxEditDistanceLimit = global::FuzzyScorer.WordScorer.MaxEditDistanceLimit;
     private const int MaxInteractiveEditDistance = 10;
@@ -354,9 +372,9 @@
     private const int MaxWordLength = global::FuzzyScorer.WordScorer.MaxWordLength;
     private const int DebounceMilliseconds = 300;
     private const int LinePreviewLimit = 6;
+    private const int PerfSampleLimit = 14;
 
-    private static readonly int[] GroupHues = [217, 27, 160, 0, 262, 190, 330, 85, 20, 245];
-    private static readonly int[] LegendHues = GroupHues.Take(5).ToArray();
+    private static readonly int[] LegendHues = [217, 27, 160, 0, 262];
     private static readonly (int Distance, string Label)[] Presets =
     [
         (0, "Exact"),
@@ -372,14 +390,14 @@
     private string InputText { get; set; } = SampleData;
     private int maxEditDistance = 1;
 
-    private IReadOnlyList<global::FuzzyScorer.WordScore> rawFrequencies = [];
-    private IReadOnlyList<global::FuzzyScorer.WordScore> groupedWords = [];
-    private global::FuzzyScorer.FuzzyScorerResult? errorResult;
+    private IReadOnlyList<WordScoreDto> rawFrequencies = [];
+    private IReadOnlyList<WordScoreDto> groupedWords = [];
+    private AnalysisSnapshot? analysis;
     private string? errorMessage;
 
     private List<ClusterInfo> clusters = [];
     private Dictionary<string, ClusterInfo> clusterByMember = new(StringComparer.OrdinalIgnoreCase);
-    private List<ErrorRow> errorRows = [];
+    private ErrorRow[] errorRows = [];
     private int? selectedCluster;
 
     private int maxRawScore = 1;
@@ -388,6 +406,7 @@
     private bool isCalculating;
     private int recalcGeneration;
     private CancellationTokenSource? recalcCts;
+    private readonly List<double> analysisTimes = [];
 
     private const string SampleData =
         """
@@ -405,13 +424,13 @@
 
     private int DistinctSpellings => rawFrequencies.Count;
 
-    private double CompressionBarWidth => DistinctSpellings == 0 || errorResult is null
+    private double CompressionBarWidth => DistinctSpellings == 0 || analysis is null
         ? 0
-        : Math.Clamp(errorResult.UniqueGroups / (double)DistinctSpellings * 100, 0, 100);
+        : Math.Clamp(analysis.UniqueGroups / (double)DistinctSpellings * 100, 0, 100);
 
     private int CompressionPercent => (int)Math.Round(100 - CompressionBarWidth);
 
-    private string CompressionHint => errorResult is null
+    private string CompressionHint => analysis is null
         ? "waiting for analysis"
         : CompressionPercent > 0
             ? $"−{CompressionPercent}% vocabulary"
@@ -421,13 +440,42 @@
 
     private string StatusText => errorMessage is not null
         ? "Analysis failed."
-        : errorResult is null
+        : analysis is null
             ? "Analyzing input."
-            : errorResult.Errors.Count == 0
+            : analysis.ErrorRows.Length == 0
                 ? "Analysis complete. No typo variants detected."
-                : $"Analysis complete. {errorResult.Errors.Count} typo {Plural(errorResult.Errors.Count, "variant", "variants")} detected.";
+                : $"Analysis complete. {analysis.ErrorRows.Length} typo {Plural(analysis.ErrorRows.Length, "variant", "variants")} detected.";
 
-    protected override Task OnInitializedAsync() => RecalculateAllAsync(debounce: false);
+    private double? LastAnalysisMs => analysisTimes.Count > 0 ? analysisTimes[^1] : null;
+
+    private string PerfValue => LastAnalysisMs is double ms
+        ? $"{ms.ToString("0.0", CultureInfo.InvariantCulture)} ms"
+        : "—";
+
+    private string PerfHint => analysisTimes.Count == 0
+        ? "waiting for analysis"
+        : $"worker · avg {analysisTimes.Average().ToString("0.0", CultureInfo.InvariantCulture)} ms";
+
+    private string PerfAriaLabel => analysisTimes.Count == 0
+        ? "No analysis timings recorded yet"
+        : "Recent analysis times in milliseconds: " +
+          string.Join(", ", analysisTimes.Select(ms => ms.ToString("0.0", CultureInfo.InvariantCulture)));
+
+    private string PerfBarStyle(double milliseconds)
+    {
+        var max = analysisTimes.Count > 0 ? analysisTimes.Max() : 1;
+        var height = max <= 0 ? 12 : Math.Clamp(milliseconds / max * 100, 8, 100);
+        return FormattableString.Invariant($"--perf-height:{height:0.#}%");
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await RecalculateAllAsync(debounce: false);
+            StateHasChanged();
+        }
+    }
 
     private Task OnInputChanged() => RecalculateAllAsync();
 
@@ -485,27 +533,31 @@
                 return;
             }
 
-            RecalculateRaw(token);
-            RecalculateGrouped(token);
+            var run = await AnalysisClient.AnalyzeAsync(InputText, maxEditDistance, Sensitivity, token);
 
-            var result = await Scorer.ScoreAsync(InputText, Sensitivity, token);
-
-            // A newer edit or slider event may have started while ScoreAsync was running.
+            // A newer edit or slider event may have started while the worker was running.
             if (generation == recalcGeneration)
             {
-                errorResult = result;
-                RecalculateClusters(result);
+                if (run.Error is not null)
+                {
+                    errorMessage = run.Error;
+                    ClearResults();
+                }
+                else if (run.Snapshot is not null)
+                {
+                    ApplySnapshot(run.Snapshot, run.ElapsedMs);
+                }
             }
         }
         catch (OperationCanceledException)
         {
             // A newer edit/slider event superseded this calculation.
         }
-        catch (ArgumentException ex)
+        catch (Exception ex)
         {
             if (generation == recalcGeneration)
             {
-                errorMessage = $"FuzzyScorer rejected the input: {ex.Message}";
+                errorMessage = $"Analysis failed: {ex.Message}";
                 ClearResults();
             }
         }
@@ -518,99 +570,44 @@
         }
     }
 
-    private void RecalculateRaw(CancellationToken token)
+    private void ApplySnapshot(AnalysisSnapshot snapshot, double elapsedMs)
     {
-        rawFrequencies = global::FuzzyScorer.WordScorer.GetWordFrequencies(InputText, token);
-        maxRawScore = rawFrequencies.Count > 0
-            ? rawFrequencies.Max(w => w.Count)
-            : 1;
-    }
+        rawFrequencies = snapshot.RawFrequencies;
+        groupedWords = snapshot.GroupedWords;
+        maxRawScore = snapshot.MaxRawScore;
+        maxGroupedScore = snapshot.MaxGroupedScore;
+        analysis = snapshot;
 
-    private void RecalculateGrouped(CancellationToken token)
-    {
-        groupedWords = global::FuzzyScorer.WordScorer.GroupSimilarWords(InputText, maxEditDistance, token);
-        maxGroupedScore = groupedWords.Count > 0
-            ? groupedWords.Max(w => w.Count)
-            : 1;
-    }
-
-    /// <summary>
-    /// Builds the cluster color map from <see cref="global::FuzzyScorer.FuzzyScorerResult.WordGroups"/>
-    /// and precomputes the error table rows (suggestion + edit distance) so rendering stays cheap.
-    /// </summary>
-    private void RecalculateClusters(global::FuzzyScorer.FuzzyScorerResult result)
-    {
-        clusters = [];
+        clusters = new List<ClusterInfo>(snapshot.Clusters.Length);
         clusterByMember = new Dictionary<string, ClusterInfo>(StringComparer.OrdinalIgnoreCase);
 
-        // Assign hues by cluster size so the largest clusters get the most distinct colors.
-        var huesByRepresentative = result.WordGroups
-            .OrderByDescending(group => group.Count)
-            .ThenBy(group => group.Representative, StringComparer.OrdinalIgnoreCase)
-            .Select((group, rank) => (group.Representative, Hue: GroupHues[rank % GroupHues.Length]))
-            .ToDictionary(entry => entry.Representative, entry => entry.Hue, StringComparer.OrdinalIgnoreCase);
-
-        var index = 0;
-
-        foreach (var group in result.WordGroups)
+        foreach (var cluster in snapshot.Clusters)
         {
-            var hue = huesByRepresentative[group.Representative];
-            var distances = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var member in group.Members)
+            var info = cluster with
             {
-                distances[member] = EditDistance(member, group.Representative, maxEditDistance);
-            }
-
-            var info = new ClusterInfo(
-                index++,
-                hue,
-                group.Representative,
-                group.Members.ToArray(),
-                group.Count,
-                distances);
-
+                DistanceByMember = new Dictionary<string, int>(cluster.DistanceByMember, StringComparer.OrdinalIgnoreCase),
+            };
             clusters.Add(info);
-            clusterByMember[group.Representative] = info;
+            clusterByMember[info.Representative] = info;
 
-            foreach (var member in group.Members)
+            foreach (var member in info.Members)
             {
                 clusterByMember[member] = info;
             }
         }
 
-        errorRows = BuildErrorRows(result);
+        errorRows = snapshot.ErrorRows;
 
         if (selectedCluster is int selected && (selected < 0 || selected >= clusters.Count))
         {
             selectedCluster = null;
         }
-    }
 
-    private List<ErrorRow> BuildErrorRows(global::FuzzyScorer.FuzzyScorerResult result)
-    {
-        var rows = new List<ErrorRow>(result.Errors.Count);
-
-        foreach (var error in result.Errors)
+        analysisTimes.Add(elapsedMs);
+        if (analysisTimes.Count > PerfSampleLimit)
         {
-            var cluster = FindCluster(error.Text);
-            var suggested = error.SuggestedText;
-            var distance = suggested is null
-                ? -1
-                : EditDistance(error.Text, suggested, maxEditDistance);
-
-            rows.Add(new ErrorRow(
-                error.Text,
-                suggested,
-                distance,
-                error.IsCertain,
-                error.Occurrences,
-                error.LineNumbers.ToArray(),
-                cluster?.Index,
-                cluster?.Hue));
+            analysisTimes.RemoveAt(0);
         }
-
-        return rows;
     }
 
     private ClusterInfo? FindCluster(string text) =>
@@ -682,31 +679,13 @@
             return null;
         }
 
-        var members = cluster.Members.Count <= 12
+        var members = cluster.Members.Length <= 12
             ? string.Join(", ", cluster.Members)
             : string.Join(", ", cluster.Members.Take(12)) + ", …";
 
         return $"{cluster.Representative} — {cluster.Forms} distinct " +
                $"{Plural(cluster.Forms, "form", "forms")} ({members}) · " +
                $"{cluster.Count} {Plural(cluster.Count, "occurrence", "occurrences")}";
-    }
-
-    /// <summary>
-    /// Finds the Levenshtein distance using the library's public
-    /// <see cref="global::FuzzyScorer.WordScorer.AreWordsSimilar"/> predicate, so the demo
-    /// never reimplements the comparison. Returns -1 when nothing matches within the limit.
-    /// </summary>
-    private static int EditDistance(string word, string candidate, int maxDistance)
-    {
-        for (var distance = 0; distance <= maxDistance; distance++)
-        {
-            if (global::FuzzyScorer.WordScorer.AreWordsSimilar(word, candidate, distance))
-            {
-                return distance;
-            }
-        }
-
-        return -1;
     }
 
     private static double WordSize(int score, int maxScore)
@@ -737,7 +716,7 @@
         groupedWords = [];
         maxRawScore = 1;
         maxGroupedScore = 1;
-        errorResult = null;
+        analysis = null;
         errorRows = [];
         clusters = [];
         clusterByMember.Clear();
@@ -768,25 +747,4 @@
 
         return assembly.GetName().Version?.ToString(3) ?? "unknown";
     }
-
-    private sealed record ClusterInfo(
-        int Index,
-        int Hue,
-        string Representative,
-        IReadOnlyList<string> Members,
-        int Count,
-        IReadOnlyDictionary<string, int> DistanceByMember)
-    {
-        public int Forms => Members.Count;
-    }
-
-    private sealed record ErrorRow(
-        string Text,
-        string? SuggestedText,
-        int Distance,
-        bool IsCertain,
-        int Occurrences,
-        IReadOnlyList<int> Lines,
-        int? ClusterIndex,
-        int? Hue);
 }

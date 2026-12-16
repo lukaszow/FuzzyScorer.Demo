@@ -261,7 +261,8 @@ async function waitForDemo(page) {
     () => {
       const values = [...document.querySelectorAll('.kpi-value')].map((el) => el.textContent?.trim());
       const hasWords = document.querySelectorAll('.panel-left .word-tag').length > 0;
-      return hasWords && values.length === 4 && values.every((value) => value && value !== 'â€”');
+      // The first four tiles are the analysis summary; the fifth is the timing sparkline.
+      return hasWords && values.length >= 4 && values.slice(0, 4).every((value) => value && value !== 'â€”');
     },
     { timeout: 90_000 },
   );
